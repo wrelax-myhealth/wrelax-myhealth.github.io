@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#184a40">
+  <meta name="description" content="Journal personnel de santé et d'activité, conservé sur cet appareil.">
+  <title>MyHealth — Journal personnel</title>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" href="./icon-192.png">
+  <link rel="apple-touch-icon" href="./icon-192.png">
+  <link rel="stylesheet" href="./style.css">
+  <script defer src="./db.js"></script>
+  <script defer src="./menus.js"></script>
+  <script defer src="./programme.js"></script>
+  <script defer src="./charts.js"></script>
+  <script defer src="./app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Aller au contenu</a>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand"><div class="brand-mark" aria-hidden="true">✚</div><div><strong>MyHealth</strong><small>Mon journal personnel</small></div></div>
+      <nav aria-label="Navigation principale">
+        <button type="button" class="nav active" data-view="today"><span class="nav-icon" aria-hidden="true">✓</span>Aujourd'hui</button>
+        <button type="button" class="nav" data-view="progress"><span class="nav-icon" aria-hidden="true">↗</span>Progression</button>
+        <button type="button" class="nav" data-view="history"><span class="nav-icon" aria-hidden="true">▦</span>Historique</button>
+        <button type="button" class="nav" data-view="settings"><span class="nav-icon" aria-hidden="true">⚙</span>Paramètres</button>
+      </nav>
+      <div class="sidebar-foot"><span class="dot"></span> Sur cet appareil uniquement<small>MyHealth 1.0.1</small></div>
+    </aside>
+    <main id="main" tabindex="-1">
+      <header class="topbar"><div id="pageHeading"><p class="eyebrow">MON JOURNAL</p><h1 id="heading">Ma journée</h1><p id="subHeading" class="muted"></p></div><div id="saveStatus" role="status" class="status">Ouverture…</div></header>
+      <div id="error" class="error hidden" role="alert"></div>
+      <div id="content" aria-live="off"><p>Chargement de la base locale…</p></div>
+    </main>
+  </div>
+  <noscript>MyHealth nécessite JavaScript pour fonctionner.</noscript>
+</body>
+</html>
