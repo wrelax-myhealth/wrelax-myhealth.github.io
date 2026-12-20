@@ -1,37 +1,49 @@
-# MyHealth 1.0.0
+# MyHealth 1.2.1
 
-Application personnelle, statique et hors ligne. Aucun compte, aucune dépendance externe, aucune transmission de données de santé.
+Journal personnel de santé et d'activité, statique et hors ligne. Les données restent dans IndexedDB, dans le navigateur ou l'application installée. Aucun compte, aucune synchronisation distante, aucun transfert automatique des saisies.
+
+## Mise à jour depuis 1.0.1, 1.1.0 ou 1.2.0
+- Conserver la même adresse Internet et le même navigateur/appareil.
+- Exporter une sauvegarde JSON avant la mise à jour.
+- Pour une mise à jour depuis Notepad++, sauvegarder les fichiers du dossier actuel dans une copie distincte.
+- Remplacer uniquement les fichiers actualisés : app.js, programme.js, style.css, index.html, sw.js et README.md. Ne jamais publier de sauvegardes personnelles.
+- Tester sur localhost puis publier les six fichiers ensemble. Le fichier sw.js utilise le nouveau nom de cache.
+- Après déploiement GitHub, ouvrir l'application en ligne, attendre le chargement et fermer toutes ses fenêtres/onglets puis rouvrir. Si nécessaire, répéter l'ouverture/fermeture une fois, sans effacer les données du site.
+- Ne pas désinstaller l'application, ne pas vider les données du navigateur. IndexedDB conserve le même nom et la même version.
+
+## Nouveautés
+- Durée de sommeil en heures et minutes, mémorisée en minutes ; objectif configurable (7 h par défaut).
+- 19 critères : durée du sommeil, abdominaux, ceinture abdominale, poids, repas, compléments, médicaments, levers de chaise, pointes et mollets, gainage, pompes, haltères, élastiques, vélo, vin et chocolat. Les six exercices de renforcement sont rangés sur deux colonnes.
+- Affichage mobile compact et sections indépendamment repliables. Menus remplaçables par le bouton ↻. Compteurs modifiables directement ou avec +, − et 0.
+- Barème versionné : les journées existantes utilisent leur barème d'origine ; les nouvelles journées utilisent le barème 1.2.1 (sommeil 2 pts, alimentation 4 pts, sport 4 pts les jours complets). Pointes et mollets : 0,25 pt ; vélo : 1,25 pt. Ceinture abdominale (routine de stimulation électrique de 20 min) : 0,25 pt ; gainage : 0,25 pt. La ceinture est prévue chaque matin et exclue de la notation en cas de repos adapté, comme les autres activités sportives. Une journée non clôturée du jour peut être convertie explicitement au nouveau barème.
+- Le score du sommeil est proportionnel à la durée, plafonné à 2 pts à l'objectif de la journée. Le sommeil doit être renseigné avant de clôturer une nouvelle journée.
+- Pour les anciennes journées, les nouveaux champs peuvent être renseignés sans modifier leur barème. Les notes déjà clôturées ne sont pas recalculées par la mise à jour.
+- Vin et chocolat restent initialisés à zéro. Les points correspondants sont donc inclus dans la note provisoire.
+- Repos prévu ou adapté sans pénalité ; les jours de renforcement concernent chaise, pointes et mollets, pompes, haltères et élastiques. Les exercices doivent rester adaptés à la récupération et à la mobilité.
+- Exports JSON format 4 et CSV enrichis. La restauration accepte les sauvegardes format 1, 2, 3 et 4 ; les versions précédentes ne savent pas restaurer le nouveau format JSON.
 
 ## Test local (Notepad++ / Windows)
-- Décompresser les fichiers dans le dossier myhealth.
-- Ouvrir les fichiers source dans Notepad++ (UTF-8).
-- Pour tester la PWA, utiliser un serveur HTTP local (et non un double-clic sur index.html). Si Python est installé : ouvrir PowerShell dans le dossier myhealth, exécuter `py -m http.server 8000`, puis ouvrir http://localhost:8000/.
-- Les données saisies sur localhost restent propres à cette adresse. Exporter un JSON avant de passer à GitHub Pages et le restaurer ensuite sur la nouvelle adresse.
+Depuis le dossier MyHealth, ouvrir cmd puis exécuter :
+```
+py -m http.server 8765 --bind 127.0.0.1
+```
+Ouvrir http://127.0.0.1:8765/index.html. Les données sur localhost et celles du site GitHub sont indépendantes. Effectuer les tests en local, y compris la simulation mobile dans Firefox (Ctrl+Maj+M).
 
 ## Publication GitHub Pages
-1. Créer un dépôt GitHub nommé myhealth.
-2. Déposer tous les fichiers du dossier à la racine du dépôt. Ne jamais y déposer de sauvegardes JSON ou CSV de données personnelles.
-3. Settings > Pages > Deploy from a branch, branche main, /(root), Save.
-4. Ouvrir l'adresse HTTPS fournie par GitHub Pages. Installer via le menu du navigateur si disponible.
-5. Vérifier la sauvegarde locale, la restauration JSON et le mode hors ligne après le premier chargement.
-
-## Fonctionnement
-- Les cases et valeurs sont sauvegardées en IndexedDB sur l'appareil. Le nombre de verres et le nombre de portions restent distincts de zéro tant qu'ils ne sont pas saisis.
-- Le poids est affiché dès qu'il est saisi. Pour une note définitive, renseigner les deux quantités puis clôturer la journée. Une modification remet la note au statut provisoire.
-- Une note est calculée à partir des points définis (sur 10), avec normalisation si des activités ne sont pas prévues ou si la journée est adaptée au repos. Les marques de respect des repas autorisent des alternatives équilibrées.
-- Le programme de vélo démarre à 15 min, progresse toutes les deux semaines vers 40 min, avec 5 jours prévus par semaine par défaut. Le niveau est indicatif : prolonger dans les paramètres si nécessaire et adapter les journées en cas de douleur ou de fatigue. Aucune progression forcée.
-- Le graphique agrège les moyennes de poids et de note par jour, semaine (lundi à dimanche) ou mois calendaire. Données absentes exclues. Le tableau affiche les valeurs.
-- Les horaires et portions sont à adapter. Le suivi n'est ni une prescription ni un diagnostic ; la note n'est pas une mesure de santé.
-- Une sauvegarde JSON restaure les données et les paramètres (remplacement complet après confirmation). Le CSV est destiné à la consultation.
-- Une mise à jour de code ne supprime pas IndexedDB. Changer d'origine, de profil, d'appareil ou effacer les données du site peut faire perdre l'historique : exporter régulièrement.
+Le site MyHealth utilise https://wrelax-myhealth.github.io/. Le dépôt est public, mais seules les ressources de programmation y sont déposées. Les saisies restent sur l'appareil.
+- Déposer à la racine du dépôt les fichiers de programmation, jamais les sauvegardes personnelles.
+- GitHub Pages : branche main, dossier /(root).
+- Sur smartphone, ouvrir l'adresse HTTPS et installer via le menu du navigateur.
+- Sauvegarder régulièrement en JSON et conserver le fichier de façon privée. Un changement d'appareil, de profil ou d'origine ne transfère pas les données automatiquement.
 
 ## Fichiers
 - index.html, style.css : interface
-- app.js : interactions, navigation, sauvegardes et historique
+- app.js : interactions, historique, exports, restauration et paramètres
 - db.js : IndexedDB
 - menus.js : 15 petits-déjeuners, 30 déjeuners, 30 dîners
-- programme.js : dates, barème, planning
-- charts.js : graphe Canvas autonome (pas de bibliothèque externe)
+- programme.js : dates, barèmes, planning
+- charts.js : graphe Canvas autonome, poids et notes
 - manifest.json, sw.js, icon-192.png, icon-512.png : PWA
+- .nojekyll : publication GitHub Pages
 
-Pour une future mise à jour des ressources hors ligne, augmenter le nom CACHE dans sw.js avant publication. Fermer toutes les fenêtres de l'application puis la rouvrir pour activer une nouvelle version du service worker.
+La note reflète le suivi du programme, pas l'état de santé. Les menus sont des suggestions à adapter à ses besoins ; les médicaments restent ceux prescrits.
