@@ -23,7 +23,7 @@ function periodLabel(key,period){
 function drawChart(canvas,data,period){
   const rect=canvas.getBoundingClientRect(), w=Math.max(1,rect.width), h=Math.max(1,rect.height), scale=window.devicePixelRatio||1;
   canvas.width=Math.round(w*scale);canvas.height=Math.round(h*scale);const c=canvas.getContext("2d");c.scale(scale,scale);
-  const left=46,right=w-40,top=18,bottom=h-39;const blue="#236ca7",green="#39836c",gray="#61746e";
+  const left=46,right=w-40,top=18,bottom=h-39;const blue="#c62828",green="#39836c",gray="#61746e";
   if(!data.length){c.fillStyle=gray;c.font="14px system-ui";c.textAlign="center";c.fillText("Aucune donnée à afficher",w/2,h/2);return;}
   const weights=data.map(d=>d.weight).filter(v=>v!==null);
   let lo=weights.length?Math.floor(Math.min(...weights)-.5):0,hi=weights.length?Math.ceil(Math.max(...weights)+.5):4;
