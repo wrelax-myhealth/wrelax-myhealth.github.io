@@ -16,9 +16,44 @@ function update(change){const d=activeDay();change(d);d.closed=false;persist(d);
 function persistSettings(){const copy=structuredClone(state.settings);enqueue(()=>DB.putSettings(copy)).catch(()=>{});}
 function setHeading(title,subtitle){$("#heading").textContent=title;$("#subHeading").textContent=subtitle;}
 function nav(view){if(chartObserver){chartObserver.disconnect();chartObserver=null;}state.view=view;$$(".nav").forEach(b=>{b.classList.toggle("active",b.dataset.view===view);b.setAttribute("aria-current",b.dataset.view===view?"page":"false");});if(view==="today")renderDay();else if(view==="progress")renderProgress();else if(view==="history")renderHistory();else renderSettings();}
+const fmtPoints=n=>n.toLocaleString("fr-CH",{maximumFractionDigits:3});
+function scoreBreakdown(d,s){
+  const labels={sleep:"Sommeil",food:"Alimentation",sport:"Sport"};
+  return Object.entries(s.groups).map(([key,g])=>{
+    const text=g.total===0?(key==="sport"?"Repos":"Hors barème"):key==="sleep"&&!s.sleepKnown?"— / "+fmtPoints(g.total):fmtPoints(g.earned)+" / "+fmtPoints(g.total);
+    const percent=g.total?Math.max(0,Math.min(100,g.earned/g.total*100)):0;
+    return '<div class="score-group"><span>'+labels[key]+'</span><div class="meter group-meter" aria-hidden="true"><span style="width:'+percent+'%"></span></div><span class="group-points">'+text+'</span></div>';
+  }).join("")+(s.total!==10?'<p class="score-scale">Total : '+fmtPoints(s.earned)+' / '+fmtPoints(s.total)+' pts · ramené sur 10</p>':"");
+}
+function sectionProgress(d,key){
+  const tasks={morning:["abs","belt","breakfast","supplements","medAM"],midday:["lunch","chair","calves","core","pushups","weights","bands","bike"],evening:["dinner","medPM"]}[key];
+  if(!tasks)return null;
+  if(d.closed)return {label:"Clôturé",style:"complete"};
+  const planned=tasks.filter(k=>applicable(d,k));
+  let completed=planned.filter(k=>d.checks[k]===true).length;
+  let total=planned.length;
+  let started=completed>0;
+  if(key==="morning"){
+    total+=2;
+    completed+=Number(validSleepMinutes(d.sleepMinutes))+Number(Number.isFinite(d.weight));
+    started=completed>0;
+  }
+  if(key==="evening"){
+    // Le zéro par défaut ne prouve pas qu'une consommation a été confirmée.
+    total+=2;
+    completed+=Number(Number.isInteger(d.wine))+Number(Number.isInteger(d.chocolate));
+    started=started||d.wine>0||d.chocolate>0;
+  }
+  if(completed===total)return {label:"Terminé",style:"complete"};
+  return started?{label:"En cours",style:"started"}:{label:"À faire",style:"todo"};
+}
+function sectionBadge(d,key){
+  const p=sectionProgress(d,key);
+  return p?'<span id="status-'+key+'" class="section-status '+p.style+'">'+p.label+'</span>':"";
+}
 function check(d,key,label,rest=false){
-  const checked=d.checks[key]===true;
-  return '<label class="check compact-check '+(checked?"done":"")+'"><input type="checkbox" data-check="'+key+'" '+(checked?"checked":"")+'><span>'+esc(label)+'</span>'+(rest?'<span class="rest">Repos</span>':"")+'</label>';
+  const checked=d.checks[key]===true, unplanned=SPORT_KEYS.includes(key)&&!applicable(d,key);
+  return '<label class="check compact-check '+(checked?"done":"")+(unplanned?' unplanned':'')+'"'+(unplanned?' title="Non prévu : saisissable, sans points"':'')+'><input type="checkbox" data-check="'+key+'" '+(checked?"checked":"")+'><span>'+esc(label)+'</span>'+(rest?'<span class="rest">Repos</span>':"")+'</label>';
 }
 function meal(d,key,label){
   return '<div class="meal compact-meal"><div class="meal-head">'+check(d,key,label)+
@@ -49,7 +84,7 @@ function renderDay(){
   const sleepKnown=validSleepMinutes(d.sleepMinutes);
   const hours=sleepKnown?Math.floor(d.sleepMinutes/60):"";
   const minutes=sleepKnown?String(d.sleepMinutes%60).padStart(2,"0"):"";
-  const section=(key,icon,title,html)=>'<section class="card section '+key+'"><div class="section-head"><span class="section-token" aria-hidden="true">'+icon+'</span><h2>'+title+'</h2></div>'+html+'</section>';
+  const section=(key,icon,title,html)=>'<section class="card section '+key+'"><div class="section-head"><span class="section-token" aria-hidden="true">'+icon+'</span><h2>'+title+'</h2>'+sectionBadge(d,key)+'</div>'+html+'</section>';
   content.innerHTML=`
     <div class="daily-overview">
       <div class="card day-summary">
@@ -57,7 +92,7 @@ function renderDay(){
           <div class="summary-block"><div class="summary-label">Note de la journée</div><div class="score"><span id="dailyScore">${fmt(score.score)}</span><span> /10</span></div><small id="scoreState">${d.closed?"Journée clôturée":"Note provisoire"}</small></div>
           <div class="summary-block summary-weight"><div class="summary-label">Poids au lever</div><div class="stat-value"><span id="weightSummary">${fmt(d.weight)}</span> <small>kg</small></div></div>
         </div>
-        <div class="meter"><span id="scoreMeter" style="width:${score.score*10}%"></span></div>
+        <div id="scoreBreakdown" class="score-breakdown">${scoreBreakdown(d,score)}</div>
         <div class="date-row"><button class="btn secondary" data-date-step="-1" aria-label="Jour précédent">‹</button><input type="date" id="dayDate" value="${d.date}" max="${today}" aria-label="Date de la journée"><button class="btn secondary" data-date-step="1" aria-label="Jour suivant" ${d.date>=today?"disabled":""}>›</button></div>
       </div>
       ${version<4?'<div class="notice legacy-note">Ancien barème conservé. Les nouveaux champs peuvent être renseignés sans changer son calcul.'+(!d.closed&&d.date===today?' <button type="button" class="btn secondary compact" id="upgradeScore">Appliquer le nouveau barème à ce jour</button>':"")+'</div>':""}
@@ -113,7 +148,7 @@ function renderDay(){
     <div class="card section daily-close">
       <h2>Bilan du jour</h2><p class="muted" id="closeInfo">${closeMessage(d)}</p>
       <button type="button" id="closeDay" class="btn full" ${d.closed||!score.ready?"disabled":""}>${d.closed?"✓ Journée clôturée":"Clôturer la journée"}</button>
-      <p class="small-line">Une alternative équilibrée aux menus compte aussi. Les repos prévus ou adaptés ne pénalisent pas la note.</p>
+      <p class="small-line">Une alternative équilibrée aux menus compte aussi. Les exercices grisés restent saisissables, sans points. La clôture confirme les données, même si tout n’a pas été effectué.</p>
     </div>`;
   bindDay();
   prepareMobileSections();
@@ -179,7 +214,11 @@ function refreshScore(){
   if(state.view!=="today")return;
   const d=activeDay(),s=scoreDetails(d);
   $("#dailyScore").textContent=fmt(s.score);
-  $("#scoreMeter").style.width=s.score*10+"%";
+  $("#scoreBreakdown").innerHTML=scoreBreakdown(d,s);
+  for(const key of ["morning","midday","evening"]){
+    const badge=$("#status-"+key),p=sectionProgress(d,key);
+    if(badge){badge.className="section-status "+p.style;badge.textContent=p.label;}
+  }
   $("#scoreState").textContent=d.closed?"Journée clôturée":"Note provisoire";
   $("#weightSummary").textContent=fmt(d.weight);
   $("#closeDay").disabled=d.closed||!s.ready;
@@ -212,12 +251,42 @@ function bindDay(){
   $("[data-adapt]").onclick=()=>{update(d=>{d.adapted=!d.adapted;});renderDay();};
   $("#closeDay").onclick=()=>{const d=activeDay();if(!scoreDetails(d).ready)return;d.closed=true;persist(d);refreshScore();};
 }
+function progressionStats(days,today=localISO()){
+  const history=days.filter(d=>d.date<=today).slice().sort((a,b)=>a.date.localeCompare(b.date));
+  const recent=history.filter(d=>d.date>=addDays(today,-6));
+  const weights=recent.filter(d=>Number.isFinite(d.weight)).map(d=>d.weight);
+  const sleep=recent.filter(d=>validSleepMinutes(d.sleepMinutes)).map(d=>d.sleepMinutes);
+  const waist=history.filter(d=>Number.isFinite(d.waist));
+  const confirmedWine=history.filter(d=>d.closed&&Number.isInteger(d.wine)&&d.wine>=0);
+  const mean=items=>items.length?items.reduce((a,b)=>a+b,0)/items.length:null;
+  return {
+    weightMean:mean(weights),weightCount:weights.length,
+    sleepMean:sleep.length?Math.round(mean(sleep)):null,sleepCount:sleep.length,
+    bikeCount:history.filter(d=>d.checks.bike===true).length,
+    noWine:confirmedWine.length?confirmedWine.filter(d=>d.wine===0).length:null,wineCount:confirmedWine.length,
+    waistLast:waist.at(-1)?.waist??null,waistCount:waist.length,
+    waistDelta:waist.length>1?waist.at(-1).waist-waist[0].waist:null
+  };
+}
+function progressIndicators(all){
+  const a=progressionStats(all);
+  const cell=(label,value,unit,caption,wide=false)=>'<div class="metric '+(wide?"metric-wide":"")+'"><div class="metric-label">'+esc(label)+'</div><div class="metric-value">'+esc(value)+(unit?' <small>'+esc(unit)+'</small>':"")+'</div><p class="small-line">'+esc(caption)+'</p></div>';
+  const sleepText=a.sleepMean===null?"—":formatDuration(a.sleepMean);
+  return '<section class="card section progress-indicators"><h2>Repères de suivi</h2><p class="small-line">7 derniers jours calendaires</p><div class="metrics-grid">'+
+    cell("Poids moyen",fmt(a.weightMean),a.weightMean===null?"":"kg",a.weightCount+"/7 mesures")+
+    cell("Sommeil moyen",sleepText,"",a.sleepCount+"/7 nuits renseignées")+
+    '</div><p class="small-line metric-period">Tout l’historique</p><div class="metrics-grid">'+
+    cell("Séances de vélo",a.bikeCount,"","Séances cochées")+
+    cell("Jours sans vin",a.noWine??"—","",a.wineCount?"Sur "+a.wineCount+" jours clôturés":"Aucun jour clôturé")+
+    cell("Dernier tour de taille",fmt(a.waistLast),a.waistLast===null?"":"cm",a.waistDelta!==null?"Depuis la première mesure : "+(a.waistDelta>0?"+":"")+fmt(a.waistDelta)+" cm":a.waistCount?"1 mesure · évolution après 2 mesures":"Aucune mesure enregistrée",true)+
+    '</div></section>';
+}
 function renderProgress(){
   if(chartObserver){chartObserver.disconnect();chartObserver=null;}setHeading("Ma progression","Poids et habitudes au fil du temps");
-  const all=sorted(),first=all.find(d=>d.weight!==null),last=[...all].reverse().find(d=>d.weight!==null),sc=all.map(scoreForHistory).filter(x=>x!==null);
+  const all=sorted(),first=all.find(d=>Number.isFinite(d.weight)),last=[...all].reverse().find(d=>Number.isFinite(d.weight)),sc=all.map(scoreForHistory).filter(x=>x!==null);
   const filtered=state.range==="all"?all:all.filter(d=>d.date>=addDays(localISO(),-Number(state.range)+1));
   const data=aggregate(filtered,state.period);const avg=sc.length?sc.reduce((x,y)=>x+y,0)/sc.length:null;
-  content.innerHTML='<div class="overview"><div class="card"><div class="summary-label muted">Dernier poids enregistré</div><div class="stat-value">'+fmt(last?.weight)+' <small>kg</small></div><small>'+(first&&last?"Depuis la première mesure : "+(last.weight-first.weight>0?"+":"")+fmt(last.weight-first.weight)+" kg":"Aucune mesure")+'</small></div><div class="card"><div class="summary-label muted">Note moyenne (tout l’historique)</div><div class="stat-value">'+fmt(avg)+' <small>/10</small></div><small>'+sc.length+' journée(s) clôturée(s)</small></div></div><section class="card section"><h2>Évolution du poids et de la note</h2><div class="chart-controls">'+[["day","Jour"],["week","Semaine"],["month","Mois"]].map(([v,l])=>'<button type="button" class="chip '+(state.period===v?"active":"")+'" data-period="'+v+'">'+l+'</button>').join("")+'<select id="range" aria-label="Période affichée">'+[["all","Tout"],["30","30 derniers jours"],["90","90 derniers jours"],["365","12 derniers mois"]].map(([v,l])=>'<option value="'+v+'" '+(state.range===v?"selected":"")+'>'+l+'</option>').join("")+'</select></div><div class="chart-wrap"><canvas id="chart" role="img" aria-label="Graphique du poids en kilogrammes et de la note de zéro à dix. Les valeurs exactes figurent dans le tableau ci-dessous."></canvas></div><div class="legend"><span>Poids (kg), axe gauche</span><span>Note /10, axe droit</span></div><p class="small-line">Moyennes des jours réellement renseignés. La note n’est comptée qu’après clôture. Les données manquantes ne valent jamais zéro.</p></section><section class="card"><h2>Données du graphique</h2><div class="table-wrap"><table><thead><tr><th>Période</th><th>Poids (kg)</th><th>Note /10</th><th>Jours avec note</th></tr></thead><tbody>'+data.filter(d=>d.weights||d.scores).slice().reverse().map(d=>'<tr><td>'+esc(periodLabel(d.key,state.period))+'</td><td>'+fmt(d.weight)+'</td><td>'+fmt(d.score)+'</td><td>'+d.scores+'</td></tr>').join("")+'</tbody></table></div>'+(!data.length?'<p class="empty">Enregistre une mesure ou clôture une journée pour commencer.</p>':"")+'</section>';
+  content.innerHTML='<div class="overview"><div class="card"><div class="summary-label muted">Dernier poids enregistré</div><div class="stat-value">'+fmt(last?.weight)+' <small>kg</small></div><small>'+(first&&last?"Depuis la première mesure : "+(last.weight-first.weight>0?"+":"")+fmt(last.weight-first.weight)+" kg":"Aucune mesure")+'</small></div><div class="card"><div class="summary-label muted">Note moyenne (tout l’historique)</div><div class="stat-value">'+fmt(avg)+' <small>/10</small></div><small>'+sc.length+' journée(s) clôturée(s)</small></div></div><section class="card section"><h2>Évolution du poids et de la note</h2><div class="chart-controls">'+[["day","Jour"],["week","Semaine"],["month","Mois"]].map(([v,l])=>'<button type="button" class="chip '+(state.period===v?"active":"")+'" data-period="'+v+'">'+l+'</button>').join("")+'<select id="range" aria-label="Période affichée">'+[["all","Tout"],["30","30 derniers jours"],["90","90 derniers jours"],["365","12 derniers mois"]].map(([v,l])=>'<option value="'+v+'" '+(state.range===v?"selected":"")+'>'+l+'</option>').join("")+'</select></div><div class="chart-wrap"><canvas id="chart" role="img" aria-label="Graphique du poids en kilogrammes et de la note de zéro à dix. Les valeurs exactes figurent dans le tableau ci-dessous."></canvas></div><div class="legend"><span>Poids (kg), axe gauche</span><span>Note /10, axe droit</span></div><p class="small-line">Moyennes des jours réellement renseignés. La note n’est comptée qu’après clôture. Les données manquantes ne valent jamais zéro.</p></section>'+progressIndicators(all)+'<section class="card"><h2>Données du graphique</h2><div class="table-wrap"><table><thead><tr><th>Période</th><th>Poids (kg)</th><th>Note /10</th><th>Jours avec note</th></tr></thead><tbody>'+data.filter(d=>d.weights||d.scores).slice().reverse().map(d=>'<tr><td>'+esc(periodLabel(d.key,state.period))+'</td><td>'+fmt(d.weight)+'</td><td>'+fmt(d.score)+'</td><td>'+d.scores+'</td></tr>').join("")+'</tbody></table></div>'+(!data.length?'<p class="empty">Enregistre une mesure ou clôture une journée pour commencer.</p>':"")+'</section>';
   $$("[data-period]").forEach(b=>b.onclick=()=>{state.period=b.dataset.period;renderProgress();});$("#range").onchange=e=>{state.range=e.target.value;renderProgress();};
   const canvas=$("#chart");const draw=()=>drawChart(canvas,data,state.period);draw();chartObserver=new ResizeObserver(draw);chartObserver.observe(canvas.parentElement);
 }
@@ -225,7 +294,7 @@ function historyScore(day) {
   const score = scoreForHistory(day);
 
   if (score === null) {
-    return "Provisoire";
+    return '<span class="score-provisional" title="Note provisoire">'+Math.round(scoreDetails(day).score*10)+'%*</span>';
   }
 
   const percent = Math.round(score * 10);
@@ -242,7 +311,7 @@ function historyScore(day) {
 
 function renderHistory(){
   setHeading("Historique","Consulte et corrige tes journées");const days=sorted().reverse();
-  content.innerHTML='<section class="card"><div class="actions" style="justify-content:space-between;margin-bottom:10px"><h2 style="margin:0">Journées enregistrées</h2><button class="btn secondary compact" id="historicNew">Aller à une date</button></div><div class="table-wrap"><table><thead><tr><th>Date</th><th>Poids</th><th>Note</th><th></th></tr></thead><tbody>'+days.map(d=>'<tr class="history-row"><td>'+esc(d.date.split("-").reverse().join("."))+'</td><td>'+fmt(d.weight)+' kg</td><td>'+historyScore(d)+'</td><td><button class="btn secondary compact" data-open="'+d.date+'">Modifier</button></td></tr>').join("")+'</tbody></table></div>'+(!days.length?'<p class="empty">Aucune journée enregistrée.</p>':"")+'</section>';
+  content.innerHTML='<section class="card"><div class="actions" style="justify-content:space-between;margin-bottom:10px"><h2 style="margin:0">Journées enregistrées</h2><button class="btn secondary compact" id="historicNew">Aller à une date</button></div><div class="table-wrap"><table><thead><tr><th>Date</th><th>Poids</th><th>Note</th><th></th></tr></thead><tbody>'+days.map(d=>'<tr class="history-row"><td>'+esc(d.date.split("-").reverse().join("."))+'</td><td>'+fmt(d.weight)+' kg</td><td>'+historyScore(d)+'</td><td><button class="btn secondary compact" data-open="'+d.date+'">Modifier</button></td></tr>').join("")+'</tbody></table></div>'+(days.some(d=>scoreForHistory(d)===null)?'<p class="small-line history-foot">* Note provisoire, non incluse dans les moyennes.</p>':"")+(!days.length?'<p class="empty">Aucune journée enregistrée.</p>':"")+'</section>';
   $$("[data-open]").forEach(b=>b.onclick=()=>{state.date=b.dataset.open;nav("today");});$("#historicNew").onclick=()=>{nav("today");$("#dayDate").focus();};
 }
 function dl(name,body,type){const link=document.createElement("a");link.href=URL.createObjectURL(new Blob([body],{type}));link.download=name;link.click();setTimeout(()=>URL.revokeObjectURL(link.href),5000);}
@@ -283,7 +352,11 @@ function renderSettings(){
   const s=state.settings;setHeading("Paramètres","Ton programme et tes données locales");
   const dayNames=[[1,"L","Lundi"],[2,"M","Mardi"],[3,"M","Mercredi"],[4,"J","Jeudi"],[5,"V","Vendredi"],[6,"S","Samedi"],[0,"D","Dimanche"]];
   const choice=(key)=>dayNames.map(([n,l,name])=>'<label class="check" title="'+name+'" style="min-height:34px"><input type="checkbox" aria-label="'+name+'" data-schedule="'+key+'" value="'+n+'" '+(s[key].includes(n)?"checked":"")+'>'+l+'</label>').join("");
-  content.innerHTML='<div class="setting-grid"><section class="card section"><h2>Programme sportif</h2><div class="field"><label for="startDate" class="field-label">Date de début</label><input type="date" id="startDate" max="'+localISO()+'" value="'+s.start+'"></div><div class="field"><div class="field-label">Jours de vélo</div><div class="actions">'+choice("bikeDays")+'</div></div><div class="field"><div class="field-label">Jours de renforcement (chaise, mollets, pompes, haltères, élastiques)</div><div class="actions">'+choice("strengthDays")+'</div></div><div class="notice">Semaine actuelle : '+getPlan(localISO(),s).week+' · '+getPlan(localISO(),s).minutes+' min. La progression est un repère : ne monte de niveau que si tu récupères bien.</div><button id="delay" class="btn secondary">Prolonger le niveau de 2 semaines</button><p class="small-line" style="margin-top:7px">Décalage cumulé : '+effectiveDelay(s,localISO())+' jours. Les jours déjà enregistrés restent inchangés.</p></section><section class="card section"><h2>Préférences</h2><div class="field"><label class="field-label" for="sleepTarget">Objectif de sommeil</label><select id="sleepTarget">'+[360,390,420,450,480,510,540].map(v=>'<option value="'+v+'" '+(v===(s.sleepTarget??DEFAULT_SLEEP_TARGET)?"selected":"")+'>'+formatDuration(v)+'</option>').join("")+'</select><p class="small-line">Les nouveaux jours utilisent cet objectif. Les anciens gardent le leur.</p></div><div class="field"><label class="field-label" for="chocGrams">Portion de chocolat (g)</label><input id="chocGrams" type="number" min="1" max="250" step="1" value="'+s.chocGrams+'"></div><p class="small-line">Les menus sont des idées, pas des prescriptions. Ajuste les quantités à tes besoins et à ta faim. Les médicaments restent ceux prescrits par ton médecin.</p><h2 style="margin-top:22px">Barème de référence</h2><div class="table-wrap score-table"><table><tbody><tr><td>Sommeil</td><td>2</td></tr><tr><td>Chaque repas</td><td>1</td></tr><tr><td>Abdos / mollets / gainage / pompes</td><td>0,25 chacun</td></tr><tr><td>Ceinture abdominale (20 min)</td><td>0,25</td></tr><tr><td>Chaise / haltères / élastiques</td><td>0,5 chacun</td></tr><tr><td>Vélo</td><td>1,25</td></tr><tr><td>Vin : 0 / 1 / 2+</td><td>0,75 / 0,375 / 0</td></tr><tr><td>Chocolat : 0 / 1 / 2+</td><td>0,25 / 0,25 / 0</td></tr></tbody></table></div><p class="small-line">Sommeil 20 %, alimentation 40 %, sport 40 % les jours de programme complet. Poids, compléments et médicaments : suivis sans points. La note mesure le suivi de la routine, pas l’efficacité d’un exercice. Note ramenée sur 10 selon les activités prévues. Les anciennes journées conservent leur barème. La note n’est pas un indicateur médical.</p></section><section class="card section"><h2>Mes données</h2><p class="muted">'+state.days.size+' journée(s) conservée(s) dans ce navigateur.</p><div class="settings-actions"><button class="btn" id="saveJSON">Exporter une sauvegarde JSON</button><button class="btn secondary" id="saveCSV">Exporter pour Excel (CSV)</button><button class="btn secondary" id="importJSON">Restaurer une sauvegarde JSON</button><input type="file" id="backupFile" accept=".json,application/json" hidden><button class="btn secondary" id="persistent">Demander la conservation durable</button></div><p class="notice">Sauvegarde régulièrement. Effacer les données du navigateur ou changer d’appareil efface ou sépare ton historique. Les fichiers exportés contiennent des données personnelles.</p></section><section class="card section"><h2>Installation et confidentialité</h2><p>Aucune connexion, aucun compte et aucun transfert de tes données. Les fichiers de l’application sont mis en cache pour fonctionner hors ligne après un premier chargement réussi.</p><p class="small-line">Sur smartphone, ouvre la version HTTPS dans ton navigateur puis utilise « Ajouter à l’écran d’accueil » ou « Installer l’application ». Sur PC, utilise l’option d’installation de ton navigateur si disponible.</p><p class="footer-note">Version 1.2.1 · Usage personnel</p></section></div>';
+  const panels=state.settingsPanels??(state.settingsPanels={program:true,preferences:false,points:false,backup:false,privacy:false});
+  const panel=(key,title)=>'<details class="card settings-panel" data-settings-panel="'+key+'"'+(panels[key]?" open":"")+'><summary>'+title+'<span class="settings-chevron" aria-hidden="true"></span></summary><div class="settings-body">';
+  const endPanel='</div></details>';
+  content.innerHTML='<div class="setting-grid settings-accordion">'+panel("program","Programme sportif")+'<div class="field"><label for="startDate" class="field-label">Date de début</label><input type="date" id="startDate" max="'+localISO()+'" value="'+s.start+'"></div><div class="field"><div class="field-label">Jours de vélo</div><div class="actions">'+choice("bikeDays")+'</div></div><div class="field"><div class="field-label">Jours de renforcement (chaise, mollets, pompes, haltères, élastiques)</div><div class="actions">'+choice("strengthDays")+'</div></div><div class="notice">Semaine actuelle : '+getPlan(localISO(),s).week+' · '+getPlan(localISO(),s).minutes+' min. La progression est un repère : ne monte de niveau que si tu récupères bien.</div><button id="delay" class="btn secondary">Prolonger le niveau de 2 semaines</button><p class="small-line" style="margin-top:7px">Décalage cumulé : '+effectiveDelay(s,localISO())+' jours. Les jours déjà enregistrés restent inchangés.</p>'+endPanel+panel("preferences","Préférences")+' <div class="field"><label class="field-label" for="sleepTarget">Objectif de sommeil</label><select id="sleepTarget">'+[360,390,420,450,480,510,540].map(v=>'<option value="'+v+'" '+(v===(s.sleepTarget??DEFAULT_SLEEP_TARGET)?"selected":"")+'>'+formatDuration(v)+'</option>').join("")+'</select><p class="small-line">Les nouveaux jours utilisent cet objectif. Les anciens gardent le leur.</p></div><div class="field"><label class="field-label" for="chocGrams">Portion de chocolat (g)</label><input id="chocGrams" type="number" min="1" max="250" step="1" value="'+s.chocGrams+'"></div><p class="small-line">Les menus sont des idées, pas des prescriptions. Ajuste les quantités à tes besoins et à ta faim. Les médicaments restent ceux prescrits par ton médecin.</p>'+endPanel+panel("points","Barème de notation")+' <div class="table-wrap score-table"><table><tbody><tr><td>Sommeil</td><td>2</td></tr><tr><td>Chaque repas</td><td>1</td></tr><tr><td>Abdos / mollets / gainage / pompes</td><td>0,25 chacun</td></tr><tr><td>Ceinture abdominale (20 min)</td><td>0,25</td></tr><tr><td>Chaise / haltères / élastiques</td><td>0,5 chacun</td></tr><tr><td>Vélo</td><td>1,25</td></tr><tr><td>Vin : 0 / 1 / 2+</td><td>0,75 / 0,375 / 0</td></tr><tr><td>Chocolat : 0 / 1 / 2+</td><td>0,25 / 0,25 / 0</td></tr></tbody></table></div><p class="small-line">Sommeil 20 %, alimentation 40 %, sport 40 % les jours de programme complet. Poids, compléments et médicaments : suivis sans points. La note mesure le suivi de la routine, pas l’efficacité d’un exercice. Note ramenée sur 10 selon les activités prévues. Les anciennes journées conservent leur barème. La note n’est pas un indicateur médical.</p>'+endPanel+panel("backup","Sauvegarde et restauration")+' <p class="muted">'+state.days.size+' journée(s) conservée(s) dans ce navigateur.</p><div class="settings-actions"><button class="btn" id="saveJSON">Exporter une sauvegarde JSON</button><button class="btn secondary" id="saveCSV">Exporter pour Excel (CSV)</button><button class="btn secondary" id="importJSON">Restaurer une sauvegarde JSON</button><input type="file" id="backupFile" accept=".json,application/json" hidden><button class="btn secondary" id="persistent">Demander la conservation durable</button></div><p class="notice">Sauvegarde régulièrement. Effacer les données du navigateur ou changer d’appareil efface ou sépare ton historique. Les fichiers exportés contiennent des données personnelles.</p>'+endPanel+panel("privacy","Installation et confidentialité")+' <p>Aucune connexion, aucun compte et aucun transfert de tes données. Les fichiers de l’application sont mis en cache pour fonctionner hors ligne après un premier chargement réussi.</p><p class="small-line">Sur smartphone, ouvre la version HTTPS dans ton navigateur puis utilise « Ajouter à l’écran d’accueil » ou « Installer l’application ». Sur PC, utilise l’option d’installation de ton navigateur si disponible.</p>'+endPanel+'</div><p class="footer-note settings-version">Version 1.3.0 · Usage personnel</p>';
+  $$("[data-settings-panel]").forEach(el=>el.addEventListener("toggle",()=>{panels[el.dataset.settingsPanel]=el.open;}));
   $("#startDate").onchange=e=>{if(validDate(e.target.value)&&e.target.value<=localISO()){state.settings.start=e.target.value;state.settings.delay=0;state.settings.holdStart=null;state.settings.holdDays=0;persistSettings();renderSettings();}};
   $$("[data-schedule]").forEach(input=>input.onchange=()=>{const k=input.dataset.schedule;state.settings[k]=$$('[data-schedule="'+k+'"]').filter(x=>x.checked).map(x=>Number(x.value));persistSettings();});
   $("#delay").onclick=()=>{const cfg=state.settings,today=localISO();const elapsed=cfg.holdStart?Math.max(0,daysBetween(cfg.holdStart,today)):0;const remaining=Math.max(0,(cfg.holdDays||0)-elapsed);const accumulated=effectiveDelay(cfg,today);if(accumulated+remaining+14>3650)return;cfg.delay=accumulated;cfg.holdStart=today;cfg.holdDays=remaining+14;persistSettings();renderSettings();};

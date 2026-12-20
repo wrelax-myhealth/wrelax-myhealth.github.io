@@ -23,23 +23,27 @@ function formatDuration(minutes){if(!validSleepMinutes(minutes))return "—";ret
 function applicable(day,key){if(day.adapted&&SPORT_KEYS.includes(key))return false;if(key==="bike")return day.plan.bike;if(STRENGTH_KEYS.includes(key))return day.plan.strength;return true;}
 function scoreDetails(day){
   const version=scoreVersion(day),points=version===4?POINTS_V4:version===3?POINTS_V3:version===2?POINTS_V2:POINTS_V1;
+  const groups={sleep:{earned:0,total:0},food:{earned:0,total:0},sport:{earned:0,total:0}};
   let total=0,earned=0;
   for(const [key,max] of Object.entries(points)){
     if(!applicable(day,key))continue;
-    total+=max;
+    const group=groups[key==="sleep"?"sleep":SPORT_KEYS.includes(key)?"sport":"food"];
+    total+=max;group.total+=max;
+    let value=0;
     if(key==="sleep"){
-      if(validSleepMinutes(day.sleepMinutes))earned+=max*Math.min(1,day.sleepMinutes/(day.sleepTarget??DEFAULT_SLEEP_TARGET));
+      if(validSleepMinutes(day.sleepMinutes))value=max*Math.min(1,day.sleepMinutes/(day.sleepTarget??DEFAULT_SLEEP_TARGET));
     }else if(key==="wine"){
-      if(day.wine===0)earned+=max;
-      else if(day.wine===1)earned+=max/2;
+      if(day.wine===0)value=max;
+      else if(day.wine===1)value=max/2;
     }else if(key==="chocolate"){
-      if(day.chocolate===0)earned+=max;
-      else if(day.chocolate===1)earned+=version>=2?max:max/2;
-    }else if(day.checks[key])earned+=max;
+      if(day.chocolate===0)value=max;
+      else if(day.chocolate===1)value=version>=2?max:max/2;
+    }else if(day.checks[key])value=max;
+    earned+=value;group.earned+=value;
   }
   const countsKnown=day.wine!==null&&day.wine!==undefined&&day.chocolate!==null&&day.chocolate!==undefined;
   const sleepKnown=version===1||validSleepMinutes(day.sleepMinutes);
-  return {score:Math.round(earned/total*100)/10,total,earned,countsKnown,sleepKnown,ready:countsKnown&&sleepKnown};
+  return {score:Math.round(earned/total*100)/10,total,earned,groups,countsKnown,sleepKnown,ready:countsKnown&&sleepKnown};
 }
 function scoreForHistory(day){const s=scoreDetails(day);return day.closed&&s.ready?s.score:null;}
 function validDate(d){return typeof d==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d+"T00:00:00Z"))&&new Date(d+"T00:00:00Z").toISOString().slice(0,10)===d;}
